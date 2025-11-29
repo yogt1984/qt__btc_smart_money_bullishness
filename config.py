@@ -51,6 +51,10 @@ TRAINING_CONFIG = {
     "min_train_samples": 180,  # minimum days required
     "scale_features": True,
     "target_clip_percentiles": (5, 95),  # clip target to reduce outliers
+    # Delta shorts specific config
+    "use_delta_shorts_primary": True,  # Use delta shorts as primary predictor
+    "delta_lookback_days": 60,  # Days for delta shorts normalization
+    "delta_smoothing_days": 3,  # Days to smooth delta shorts
 }
 
 # Walk-forward backtest config

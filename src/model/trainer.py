@@ -1,6 +1,7 @@
 """
 Model trainer for smart money bullishness indicator
 Uses Support Vector Machine Regressor (SVR)
+Primary predictor: Delta shorts (daily change in shorts)
 """
 import pandas as pd
 import numpy as np
@@ -11,6 +12,8 @@ import pickle
 from pathlib import Path
 from typing import Tuple, Optional, Dict
 import logging
+
+from src.indicator.delta_shorts_indicator import DeltaShortsIndicator
 
 logger = logging.getLogger(__name__)
 
@@ -25,29 +28,55 @@ class ModelTrainer:
         self.feature_names = None
         self.target_percentiles = None
         
+        # Delta shorts indicator for primary prediction
+        training_config = config.get('training_config', {})
+        use_delta_primary = training_config.get('use_delta_shorts_primary', True)
+        if use_delta_primary:
+            self.delta_indicator = DeltaShortsIndicator(
+                lookback_days=training_config.get('delta_lookback_days', 60),
+                smoothing_days=training_config.get('delta_smoothing_days', 3)
+            )
+            logger.info(f"Delta shorts indicator initialized: lookback={training_config.get('delta_lookback_days', 60)}, smoothing={training_config.get('delta_smoothing_days', 3)}")
+        else:
+            self.delta_indicator = None
+            logger.info("Using future return as target (delta shorts disabled)")
+        
     def prepare_target(self, df: pd.DataFrame, feature_cols: list) -> pd.Series:
         """
-        Prepare target variable: future return mapped to 0-100
+        Prepare target variable: 
+        - Primary: Delta shorts based indicator (0-100)
+        - Falls back to future return if delta indicator not available
         """
-        horizon = self.config.get('future_return_horizon', 3)
-        price = df['price']
+        training_config = self.config.get('training_config', {})
+        use_delta_primary = training_config.get('use_delta_shorts_primary', True)
         
-        # Calculate future return (log return)
-        future_return = np.log(price.shift(-horizon) / price)
-        
-        # Clip to percentiles for robustness
-        clip_pct = self.config.get('target_clip_percentiles', (5, 95))
-        p5, p95 = np.percentile(future_return.dropna(), clip_pct)
-        self.target_percentiles = (p5, p95)
-        
-        # Normalize to [0, 1] then [0, 100]
-        clipped = np.clip(future_return, p5, p95)
-        normalized = (clipped - p5) / (p95 - p5 + 1e-8)
-        target = normalized * 100
-        
-        logger.info(f"Target range: [{target.min():.2f}, {target.max():.2f}]")
-        
-        return target
+        if use_delta_primary and self.delta_indicator is not None:
+            # PRIMARY: Use delta shorts indicator
+            logger.info("Using delta shorts as primary predictor")
+            target = self.delta_indicator.calculate_indicator(df, shorts_col='shorts')
+            logger.info(f"Delta shorts target range: [{target.min():.2f}, {target.max():.2f}]")
+            return target
+        else:
+            # FALLBACK: Use future return (original approach)
+            horizon = training_config.get('future_return_horizon', 3)
+            price = df['price']
+            
+            # Calculate future return (log return)
+            future_return = np.log(price.shift(-horizon) / price)
+            
+            # Clip to percentiles for robustness
+            clip_pct = training_config.get('target_clip_percentiles', (5, 95))
+            p5, p95 = np.percentile(future_return.dropna(), clip_pct)
+            self.target_percentiles = (p5, p95)
+            
+            # Normalize to [0, 1] then [0, 100]
+            clipped = np.clip(future_return, p5, p95)
+            normalized = (clipped - p5) / (p95 - p5 + 1e-8)
+            target = normalized * 100
+            
+            logger.info(f"Future return target range: [{target.min():.2f}, {target.max():.2f}]")
+            
+            return target
     
     def train(
         self,
@@ -63,10 +92,26 @@ class ModelTrainer:
         """
         if feature_cols is None:
             # Auto-detect feature columns (exclude base columns)
-            base_cols = ['price', 'shorts', 'volume', 'target', 'future_return']
+            base_cols = ['price', 'shorts', 'volume', 'target', 'future_return',
+                        'delta_shorts', 'smoothed_delta', 'bullishness']
             feature_cols = [c for c in df.columns if c not in base_cols]
+            
+            # PRIORITIZE delta shorts related features
+            # Sort features so delta/chg/roc features come first (more weight)
+            delta_features = [f for f in feature_cols if any(x in f.lower() 
+                            for x in ['delta', 'chg', 'roc', 'change', 'short'])]
+            other_features = [f for f in feature_cols if f not in delta_features]
+            feature_cols = delta_features + other_features
+            
+            if len(delta_features) > 0:
+                logger.info(f"Prioritizing {len(delta_features)} delta shorts related features")
         
         self.feature_names = feature_cols
+        
+        # Add delta shorts features if using delta shorts primary
+        training_config = self.config.get('training_config', {})
+        if training_config.get('use_delta_shorts_primary', True) and self.delta_indicator is not None:
+            df = self.delta_indicator.calculate_with_features(df)
         
         # Prepare target
         target = self.prepare_target(df, feature_cols)
@@ -125,6 +170,11 @@ class ModelTrainer:
         """
         if self.model is None:
             raise ValueError("Model not trained. Call train() first.")
+        
+        # Add delta shorts features if using delta shorts primary
+        training_config = self.config.get('training_config', {})
+        if training_config.get('use_delta_shorts_primary', True) and self.delta_indicator is not None:
+            df = self.delta_indicator.calculate_with_features(df)
         
         if feature_cols is None:
             feature_cols = self.feature_names

@@ -54,19 +54,88 @@ check-setup: ## Check if all setup is OK (default target)
 	@echo "  $(YELLOW)make help$(NC)      - Show all commands"
 
 ensure-venv: ## Ensure virtual environment exists (auto-creates if needed)
+	@if [ "$(VENV_EXISTS)" = "yes" ]; then \
+		if [ ! -f "$(VENV_PYTHON)" ]; then \
+			echo "$(RED)✗ Virtual environment directory exists but is incomplete.$(NC)"; \
+			echo "$(YELLOW)Removing broken venv...$(NC)"; \
+			rm -rf $(VENV_NAME); \
+			VENV_EXISTS="no"; \
+		elif [ ! -f "$(VENV_PIP)" ]; then \
+			echo "$(RED)✗ Virtual environment exists but pip is missing.$(NC)"; \
+			echo "$(YELLOW)This usually means python3-venv package is not installed.$(NC)"; \
+			echo "$(YELLOW)Removing incomplete venv...$(NC)"; \
+			rm -rf $(VENV_NAME); \
+			VENV_EXISTS="no"; \
+		fi; \
+	fi
 	@if [ "$(VENV_EXISTS)" != "yes" ]; then \
 		echo "$(YELLOW)Virtual environment '$(VENV_NAME)' not found. Creating...$(NC)"; \
-		$(PYTHON) -m venv $(VENV_NAME) || $(PYTHON) -m venv $(VENV_NAME); \
+		if ! $(PYTHON) -m venv $(VENV_NAME) 2>&1 | grep -v "ensurepip"; then \
+			VENV_ERROR=$$?; \
+			if [ -f "$(VENV_PIP)" ]; then \
+				VENV_ERROR=0; \
+			fi; \
+			if [ $$VENV_ERROR -ne 0 ]; then \
+				echo ""; \
+				echo "$(RED)✗ Virtual environment creation had issues!$(NC)"; \
+			fi; \
+		fi; \
+		if [ ! -f "$(VENV_PYTHON)" ]; then \
+			echo ""; \
+			echo "$(RED)✗ Virtual environment creation failed!$(NC)"; \
+			echo ""; \
+			echo "$(YELLOW)This usually means python3-venv is not installed.$(NC)"; \
+			echo ""; \
+			echo "$(YELLOW)To fix this:$(NC)"; \
+			echo "  $(BLUE)sudo apt install python3-venv$(NC)"; \
+			echo ""; \
+			echo "$(YELLOW)Or use conda (if available):$(NC)"; \
+			echo "  $(BLUE)conda create -n $(VENV_NAME) python=3.10 -y$(NC)"; \
+			echo "  $(BLUE)conda activate $(VENV_NAME)$(NC)"; \
+			echo "  $(BLUE)make install$(NC)"; \
+			echo ""; \
+			exit 1; \
+		fi; \
+		if [ ! -f "$(VENV_PIP)" ]; then \
+			echo ""; \
+			echo "$(RED)✗ Virtual environment created but pip is missing!$(NC)"; \
+			echo "$(YELLOW)This means python3-venv package is not installed.$(NC)"; \
+			echo ""; \
+			echo "$(YELLOW)Please install it:$(NC)"; \
+			echo "  $(BLUE)sudo apt install python3-venv$(NC)"; \
+			echo ""; \
+			echo "$(YELLOW)Then remove the broken venv and try again:$(NC)"; \
+			echo "  $(BLUE)rm -rf $(VENV_NAME)$(NC)"; \
+			echo "  $(BLUE)make setup$(NC)"; \
+			echo ""; \
+			exit 1; \
+		fi; \
 		echo "$(GREEN)✓ Virtual environment created!$(NC)"; \
 	else \
 		echo "$(GREEN)✓ Virtual environment '$(VENV_NAME)' exists$(NC)"; \
 	fi
 
 ensure-deps: ensure-venv ## Ensure dependencies are installed
+	@if [ ! -f "$(VENV_PYTHON)" ]; then \
+		echo "$(RED)✗ Virtual environment is not properly set up$(NC)"; \
+		echo "$(YELLOW)Please run 'make setup' first$(NC)"; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(VENV_PIP)" ]; then \
+		echo "$(RED)✗ pip not found in virtual environment$(NC)"; \
+		echo "$(YELLOW)Virtual environment may be corrupted. Please remove and recreate:$(NC)"; \
+		echo "$(YELLOW)  rm -rf $(VENV_NAME) && make setup$(NC)"; \
+		exit 1; \
+	fi
 	@echo "$(BLUE)Checking dependencies...$(NC)"
 	@if ! $(VENV_PYTHON) -c "import pandas, numpy, sklearn" 2>/dev/null; then \
 		echo "$(YELLOW)Missing dependencies. Installing...$(NC)"; \
-		$(VENV_PIP) install -q -r requirements.txt; \
+		if ! $(VENV_PIP) install -q -r requirements.txt 2>&1; then \
+			echo ""; \
+			echo "$(RED)✗ Dependency installation failed!$(NC)"; \
+			echo "$(YELLOW)Please check your internet connection and try again.$(NC)"; \
+			exit 1; \
+		fi; \
 		echo "$(GREEN)✓ Dependencies installed!$(NC)"; \
 	else \
 		echo "$(GREEN)✓ Dependencies are installed$(NC)"; \
