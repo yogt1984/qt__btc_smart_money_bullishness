@@ -7,6 +7,7 @@ __pycache__/
 env/
 venv/
 ENV/
+qt__btc_smart_money_bullishness/
 build/
 develop-eggs/
 dist/
@@ -38,6 +39,10 @@ smart_money.log
 *.swp
 *.swo
 *~
+
+# Jupyter
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
 
 # OS
 .DS_Store

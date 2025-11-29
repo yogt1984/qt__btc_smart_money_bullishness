@@ -135,6 +135,24 @@ The indicator generates:
 - Backtest equity curves and performance metrics
 - Model checkpoints saved periodically
 
+## Visualization
+
+A Jupyter notebook is included for interactive visualization:
+
+```bash
+# Setup Jupyter kernel (first time)
+make setup-kernel
+
+# Launch notebook
+make notebook
+```
+
+Or open `notebooks/plot_indicator.ipynb` directly. The notebook plots:
+- BTCUSD price over time
+- Smart money bullishness indicator (0-100)
+- Trading signals and thresholds
+- Statistics and signal distribution
+
 ## Documentation
 
 - **[QUICKSTART.md](QUICKSTART.md)**: Quick start guide with examples
